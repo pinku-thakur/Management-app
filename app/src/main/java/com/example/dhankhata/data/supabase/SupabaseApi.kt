@@ -1,6 +1,8 @@
 package com.example.dhankhata.data.supabase
 
 import com.example.dhankhata.data.model.*
+import com.squareup.moshi.Json
+import com.squareup.moshi.JsonClass
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okhttp3.logging.HttpLoggingInterceptor
@@ -11,11 +13,35 @@ import retrofit2.http.*
 const val SUPABASE_URL = "https://jauxzwphhiywqppgilql.supabase.co/rest/v1/"
 const val SUPABASE_ANON_KEY = "sb_publishable_zrBY-MxAnC_rqPrkIvaJeg_7m9Bo_Wy"
 
+@JsonClass(generateAdapter = true)
+data class AuthRequest(val email: String, val password: String)
+
+@JsonClass(generateAdapter = true)
+data class SupabaseUser(val id: String, val email: String?)
+
+@JsonClass(generateAdapter = true)
+data class AuthResponse(
+    @Json(name = "access_token") val accessToken: String?,
+    val user: SupabaseUser?
+)
+
+@JsonClass(generateAdapter = true)
+data class RecoverRequest(val email: String)
+
 interface SupabaseApiService {
 
-    // Profiles
+    @POST("https://jauxzwphhiywqppgilql.supabase.co/auth/v1/signup")
+    suspend fun signUp(@Body request: AuthRequest): AuthResponse
+
+    @POST("https://jauxzwphhiywqppgilql.supabase.co/auth/v1/token?grant_type=password")
+    suspend fun signIn(@Body request: AuthRequest): AuthResponse
+
+    @POST("https://jauxzwphhiywqppgilql.supabase.co/auth/v1/recover")
+    suspend fun recoverPassword(@Body request: RecoverRequest): retrofit2.Response<Void>
+
+    // Profiles: Note in profiles table, primary key is 'id' which equals user's auth UID
     @GET("profiles")
-    suspend fun getProfiles(): List<Profile>
+    suspend fun getProfiles(@Query("id") idEq: String): List<Profile>
 
     @POST("profiles")
     @Headers("Prefer: return=representation")
@@ -27,7 +53,7 @@ interface SupabaseApiService {
 
     // People
     @GET("people")
-    suspend fun getPeople(@Query("select") select: String = "*"): List<Person>
+    suspend fun getPeople(@Query("user_id") userIdEq: String, @Query("select") select: String = "*"): List<Person>
 
     @POST("people")
     @Headers("Prefer: return=representation")
@@ -42,7 +68,7 @@ interface SupabaseApiService {
 
     // Khata Entries
     @GET("khata_entries")
-    suspend fun getKhataEntries(@Query("select") select: String = "*"): List<KhataEntry>
+    suspend fun getKhataEntries(@Query("user_id") userIdEq: String, @Query("select") select: String = "*"): List<KhataEntry>
 
     @POST("khata_entries")
     @Headers("Prefer: return=representation")
@@ -57,7 +83,7 @@ interface SupabaseApiService {
 
     // Transactions
     @GET("transactions")
-    suspend fun getTransactions(@Query("select") select: String = "*"): List<Transaction>
+    suspend fun getTransactions(@Query("user_id") userIdEq: String, @Query("select") select: String = "*"): List<Transaction>
 
     @POST("transactions")
     @Headers("Prefer: return=representation")
@@ -72,7 +98,7 @@ interface SupabaseApiService {
 
     // Category Budgets
     @GET("category_budgets")
-    suspend fun getBudgets(@Query("select") select: String = "*"): List<CategoryBudget>
+    suspend fun getBudgets(@Query("user_id") userIdEq: String, @Query("select") select: String = "*"): List<CategoryBudget>
 
     @POST("category_budgets")
     @Headers("Prefer: return=representation")
@@ -87,7 +113,7 @@ interface SupabaseApiService {
 
     // Income Sources
     @GET("income_sources")
-    suspend fun getIncomeSources(@Query("select") select: String = "*"): List<IncomeSource>
+    suspend fun getIncomeSources(@Query("user_id") userIdEq: String, @Query("select") select: String = "*"): List<IncomeSource>
 
     @POST("income_sources")
     @Headers("Prefer: return=representation")
@@ -102,7 +128,7 @@ interface SupabaseApiService {
 
     // Categories
     @GET("categories")
-    suspend fun getCategories(@Query("select") select: String = "*"): List<CategoryItem>
+    suspend fun getCategories(@Query("user_id") userIdEq: String, @Query("select") select: String = "*"): List<CategoryItem>
 
     @POST("categories")
     @Headers("Prefer: return=representation")
@@ -117,7 +143,7 @@ interface SupabaseApiService {
 
     // Payment Methods
     @GET("payment_methods")
-    suspend fun getPaymentMethods(@Query("select") select: String = "*"): List<PaymentMethodItem>
+    suspend fun getPaymentMethods(@Query("user_id") userIdEq: String, @Query("select") select: String = "*"): List<PaymentMethodItem>
 
     @POST("payment_methods")
     @Headers("Prefer: return=representation")
@@ -132,12 +158,16 @@ interface SupabaseApiService {
 }
 
 object SupabaseClient {
+    @Volatile
+    var authToken: String? = null
+
     val api: SupabaseApiService by lazy {
         val authInterceptor = Interceptor { chain ->
             val original = chain.request()
+            val token = authToken ?: SUPABASE_ANON_KEY
             val requestBuilder = original.newBuilder()
                 .header("apikey", SUPABASE_ANON_KEY)
-                .header("Authorization", "Bearer $SUPABASE_ANON_KEY")
+                .header("Authorization", "Bearer $token")
                 .header("Content-Type", "application/json")
             val request = requestBuilder.build()
             chain.proceed(request)

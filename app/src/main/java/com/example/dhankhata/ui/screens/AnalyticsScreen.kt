@@ -54,7 +54,12 @@ fun AnalyticsScreen(viewModel: FinanceViewModel) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Analytics & Insights 📊") },
+                title = {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        com.example.dhankhata.ui.components.AppBrandIcon(size = 32.dp, shapeRadius = 8.dp)
+                        Text("Analytics & Insights 📊")
+                    }
+                },
                 actions = {
                     SingleChoiceSegmentedButtonRow {
                         SegmentedButton(
@@ -81,9 +86,37 @@ fun AnalyticsScreen(viewModel: FinanceViewModel) {
                 .fillMaxSize()
                 .padding(padding)
                 .padding(16.dp),
+            contentPadding = PaddingValues(bottom = 140.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // Graph Type Selector Chips
+            // 1. Month Selector & Graph Type Selector at the TOP
+            item {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        IconButton(onClick = { viewModel.setSelectedMonthYear("11/2026") }) {
+                            Icon(Icons.Default.ChevronLeft, contentDescription = "Previous")
+                        }
+                        Text(
+                            text = "Period: $selectedMonth ($timeRange)",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        IconButton(onClick = { viewModel.setSelectedMonthYear("12/2026") }) {
+                            Icon(Icons.Default.ChevronRight, contentDescription = "Next")
+                        }
+                    }
+                }
+            }
+
             item {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -107,41 +140,7 @@ fun AnalyticsScreen(viewModel: FinanceViewModel) {
                 }
             }
 
-            // Smart Overspending Alert & Spend Control Card
-            item {
-                Card(
-                    colors = CardDefaults.cardColors(
-                        containerColor = if (budgetUsagePercent >= 80) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surfaceVariant
-                    ),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text("🛡️ Smart Spend Control & Budget", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                            Text("$budgetUsagePercent% Spent", fontWeight = FontWeight.Bold, color = if (budgetUsagePercent >= 80) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
-                        }
-                        LinearProgressIndicator(
-                            progress = { (budgetUsagePercent / 100f).coerceIn(0f, 1f) },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(8.dp),
-                            color = if (budgetUsagePercent >= 80) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
-                        )
-                        Text("Top Spending Driver: $topSpendingDriver", style = MaterialTheme.typography.bodyMedium)
-                        Text("Remaining Days in Month: $remainingDays days", style = MaterialTheme.typography.bodyMedium)
-                        Text("Safe Daily Spend Limit: ₹${safeDailySpend.toInt()} / day", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                    }
-                }
-            }
-
-            // Render Dynamic Graph based on user selection
+            // 2. HERO CHART PLACED RIGHT AT THE TOP (Immediately below selectors)
             item {
                 Card(modifier = Modifier.fillMaxWidth()) {
                     Column(
@@ -201,7 +200,41 @@ fun AnalyticsScreen(viewModel: FinanceViewModel) {
                 }
             }
 
-            // Need vs Want Split
+            // 3. Smart Overspending Alert & Spend Control Card
+            item {
+                Card(
+                    colors = CardDefaults.cardColors(
+                        containerColor = if (budgetUsagePercent >= 80) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surfaceVariant
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("🛡️ Smart Spend Control & Budget", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                            Text("$budgetUsagePercent% Spent", fontWeight = FontWeight.Bold, color = if (budgetUsagePercent >= 80) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
+                        }
+                        LinearProgressIndicator(
+                            progress = { (budgetUsagePercent / 100f).coerceIn(0f, 1f) },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(8.dp),
+                            color = if (budgetUsagePercent >= 80) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+                        )
+                        Text("Top Spending Driver: $topSpendingDriver", style = MaterialTheme.typography.bodyMedium)
+                        Text("Remaining Days in Month: $remainingDays days", style = MaterialTheme.typography.bodyMedium)
+                        Text("Safe Daily Spend Limit: ₹${safeDailySpend.toInt()} / day", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    }
+                }
+            }
+
+            // 4. Need vs Want Split
             item {
                 Card(modifier = Modifier.fillMaxWidth()) {
                     Column(
@@ -230,7 +263,7 @@ fun AnalyticsScreen(viewModel: FinanceViewModel) {
                 }
             }
 
-            // Category Breakdown List
+            // 5. Category Breakdown List
             item {
                 Text("Expense Breakdown by Category", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             }

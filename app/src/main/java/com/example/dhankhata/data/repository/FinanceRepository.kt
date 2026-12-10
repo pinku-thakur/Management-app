@@ -3,285 +3,548 @@ package com.example.dhankhata.data.repository
 import android.content.Context
 import android.util.Log
 import com.example.dhankhata.data.model.*
+import com.example.dhankhata.data.supabase.AuthRequest
+import com.example.dhankhata.data.supabase.AuthResponse
+import com.example.dhankhata.data.supabase.RecoverRequest
 import com.example.dhankhata.data.supabase.SupabaseClient
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import retrofit2.HttpException
+import java.io.IOException
 import java.util.UUID
 
-class FinanceRepository(context: Context) {
+class FinanceRepository(private val context: Context) {
     private val api = SupabaseClient.api
+    private val prefs = context.getSharedPreferences("dhankhata_session", Context.MODE_PRIVATE)
 
-    // In-memory fallback lists to ensure offline usability and zero data loss
-    private val memoryTransactions = mutableListOf<Transaction>(
-        Transaction("t1", "income", "Monthly Salary", 75000.0, "01/12/2026", "Salary", "My Salary", "HDFC Bank", "Bank Transfer", true, "need", 0.0, "December Salary"),
-        Transaction("t2", "expense", "Grocery Shopping", 4500.0, "02/12/2026", "Food", null, "UPI", "UPI", false, "need", 0.0, "Supermarket weekly run"),
-        Transaction("t3", "expense", "Movie & Dinner", 1800.0, "03/12/2026", "Entertainment", null, "Credit Card", "UPI", false, "want", 0.0, "Weekend hangout"),
-        Transaction("t4", "expense", "Electricity Bill", 2200.0, "05/12/2026", "Housing", null, "Bank Account", "Bank Transfer", true, "need", 0.0, "Monthly utility")
-    )
+    var currentUserId: String? = null
+    var currentUserEmail: String? = null
 
-    private val memoryPeople = mutableListOf<Person>(
-        Person("p1", "Rahul Sharma", "+91 98765 43210"),
-        Person("p2", "Priya Verma", "+91 87654 32109")
-    )
-
-    private val memoryKhata = mutableListOf<KhataEntry>(
-        KhataEntry("k1", "p1", "given", "friend", 5000.0, "10/11/2026", "10/12/2026", "Emergency medical", "pending", null, "soft"),
-        KhataEntry("k2", "p2", "took", "loan", 10000.0, "01/10/2026", "01/01/2027", "Business investment", "pending", null, "firm")
-    )
-
-    private val memoryCategories = mutableListOf<CategoryItem>(
-        CategoryItem("c1", "Food"),
-        CategoryItem("c2", "Housing"),
-        CategoryItem("c3", "Transport"),
-        CategoryItem("c4", "Education"),
-        CategoryItem("c5", "Healthcare"),
-        CategoryItem("c6", "Entertainment"),
-        CategoryItem("c7", "Salary"),
-        CategoryItem("c8", "Other")
-    )
-
-    private val memoryIncomeSources = mutableListOf<IncomeSource>(
-        IncomeSource("s1", "My Salary"),
-        IncomeSource("s2", "Mother's Salary"),
-        IncomeSource("s3", "Freelance / Side Gig"),
-        IncomeSource("s4", "Investments / Dividends")
-    )
-
-    private val memoryPaymentMethods = mutableListOf<PaymentMethodItem>(
-        PaymentMethodItem("m1", "UPI"),
-        PaymentMethodItem("m2", "Bank Transfer"),
-        PaymentMethodItem("m3", "Cash"),
-        PaymentMethodItem("m4", "Credit / Debit Card")
-    )
-
-    private val memoryBudgets = mutableListOf<CategoryBudget>(
-        CategoryBudget("b1", "Food", 10000.0, "12/2026"),
-        CategoryBudget("b2", "Entertainment", 5000.0, "12/2026"),
-        CategoryBudget("b3", "Housing", 15000.0, "12/2026")
-    )
-
-    private var memoryProfile = Profile("prof1", "default_user", "Aarav Sharma", "aarav@okhdfcbank", null, 60000.0)
-
-    suspend fun getProfile(): Profile = withContext(Dispatchers.IO) {
-        try {
-            val list = api.getProfiles()
-            if (list.isNotEmpty()) list.first() else {
-                api.createProfile(memoryProfile)
-                memoryProfile
-            }
-        } catch (e: Exception) {
-            Log.e("FinanceRepo", "Error fetching profile, using fallback", e)
-            memoryProfile
+    init {
+        // Restore persistent session on launch (like Amazon)
+        currentUserId = prefs.getString("user_id", null)
+        currentUserEmail = prefs.getString("user_email", null)
+        val token = prefs.getString("access_token", null)
+        if (!token.isNullOrBlank()) {
+            SupabaseClient.authToken = token
         }
     }
 
-    suspend fun updateProfile(name: String, upiId: String, monthlyBudget: Double, themeMode: String, upiQrUrl: String?): Profile = withContext(Dispatchers.IO) {
-        memoryProfile = memoryProfile.copy(name = name, upiId = upiId, monthlyBudget = monthlyBudget, themeMode = themeMode, upiQrUrl = upiQrUrl)
-        try {
-            api.updateProfile("eq.${memoryProfile.id}", mapOf<String, Any>("name" to name, "upi_id" to upiId, "monthly_budget" to monthlyBudget, "theme_mode" to themeMode, "upi_qr_url" to (upiQrUrl ?: "")))
-        } catch (e: Exception) {
-            Log.e("FinanceRepo", "Error updating profile in Supabase", e)
+    fun hasActiveSession(): Boolean {
+        return !currentUserId.isNullOrBlank() && !SupabaseClient.authToken.isNullOrBlank()
+    }
+
+    private fun saveSession(userId: String, email: String?, accessToken: String?) {
+        currentUserId = userId
+        currentUserEmail = email
+        if (!accessToken.isNullOrBlank()) {
+            SupabaseClient.authToken = accessToken
         }
-        memoryProfile
+        prefs.edit()
+            .putString("user_id", userId)
+            .putString("user_email", email)
+            .putString("access_token", accessToken)
+            .apply()
+    }
+
+    suspend fun signUp(
+        email: String,
+        pass: String,
+        fullName: String,
+        phone: String,
+        upiId: String,
+        upiQrUrl: String?
+    ): Result<AuthResponse> = withContext(Dispatchers.IO) {
+        try {
+            val res = api.signUp(AuthRequest(email, pass))
+            if (res.user != null) {
+                if (!res.accessToken.isNullOrBlank()) {
+                    saveSession(res.user.id, res.user.email, res.accessToken)
+                }
+                initializeNewUser(res.user.id, fullName, phone, upiId, upiQrUrl)
+            }
+            Result.success(res)
+        } catch (e: Exception) {
+            val userMsg = formatErrorMessage(e, "Sign up failed. Please check your credentials.")
+            Result.failure(Exception(userMsg))
+        }
+    }
+
+    suspend fun signIn(email: String, pass: String): Result<AuthResponse> = withContext(Dispatchers.IO) {
+        try {
+            val res = api.signIn(AuthRequest(email, pass))
+            if (res.user != null && !res.accessToken.isNullOrBlank()) {
+                saveSession(res.user.id, res.user.email, res.accessToken)
+            }
+            Result.success(res)
+        } catch (e: Exception) {
+            val userMsg = formatErrorMessage(e, "Invalid email or password. Please try again.")
+            Result.failure(Exception(userMsg))
+        }
+    }
+
+    suspend fun resetPassword(email: String): Result<Unit> = withContext(Dispatchers.IO) {
+        try {
+            api.recoverPassword(RecoverRequest(email))
+            Result.success(Unit)
+        } catch (e: Exception) {
+            val userMsg = formatErrorMessage(e, "Failed to send reset link. Please verify your email.")
+            Result.failure(Exception(userMsg))
+        }
+    }
+
+    fun signOut() {
+        currentUserId = null
+        currentUserEmail = null
+        SupabaseClient.authToken = null
+        prefs.edit().clear().apply()
+    }
+
+    private suspend fun initializeNewUser(
+        userId: String,
+        fullName: String,
+        phone: String,
+        upiId: String,
+        upiQrUrl: String?
+    ) {
+        try {
+            val profile = Profile(
+                id = userId,
+                name = fullName.ifBlank { "New User" },
+                phone = phone.ifBlank { null },
+                upiId = upiId,
+                upiQrUrl = upiQrUrl,
+                monthlyBudget = 50000.0
+            )
+            api.createProfile(profile)
+
+            val defaultCats = listOf("Food", "Housing", "Transport", "Education", "Healthcare", "Entertainment", "Salary", "Other")
+            defaultCats.forEach { catName ->
+                try {
+                    api.createCategory(CategoryItem(id = UUID.randomUUID().toString(), userId = userId, name = catName))
+                } catch (e: Exception) {
+                    Log.w("FinanceRepo", "Skipped inserting category $catName", e)
+                }
+            }
+
+            val defaultSources = listOf("My Salary", "Freelance", "Investments", "Business")
+            defaultSources.forEach { srcName ->
+                try {
+                    api.createIncomeSource(IncomeSource(id = UUID.randomUUID().toString(), userId = userId, name = srcName))
+                } catch (e: Exception) {
+                    Log.w("FinanceRepo", "Skipped inserting source $srcName", e)
+                }
+            }
+
+            val defaultMethods = listOf("UPI", "Bank Transfer", "Cash", "Credit Card")
+            defaultMethods.forEach { methodName ->
+                try {
+                    api.createPaymentMethod(PaymentMethodItem(id = UUID.randomUUID().toString(), userId = userId, name = methodName))
+                } catch (e: Exception) {
+                    Log.w("FinanceRepo", "Skipped inserting method $methodName", e)
+                }
+            }
+        } catch (e: Exception) {
+            Log.e("FinanceRepo", "Error initializing new user data", e)
+        }
+    }
+
+    private fun getUid(): String {
+        return currentUserId ?: prefs.getString("user_id", null) ?: "default_user"
+    }
+
+    suspend fun getProfile(): Profile = withContext(Dispatchers.IO) {
+        val uid = getUid()
+        try {
+            val list = api.getProfiles("eq.$uid")
+            if (list.isNotEmpty()) {
+                list.first()
+            } else {
+                val p = Profile(id = uid, name = "My Account")
+                try {
+                    api.createProfile(p)
+                } catch (ex: Exception) {
+                    Log.w("FinanceRepo", "Could not create initial profile on fetch", ex)
+                }
+                p
+            }
+        } catch (e: Exception) {
+            Log.e("FinanceRepo", "Error fetching profile", e)
+            Profile(id = uid, name = "My Account")
+        }
+    }
+
+    suspend fun updateProfile(
+        name: String,
+        upiId: String,
+        monthlyBudget: Double,
+        themeMode: String,
+        upiQrUrl: String?
+    ): Profile = withContext(Dispatchers.IO) {
+        val uid = getUid()
+        val prof = Profile(
+            id = uid,
+            name = name,
+            upiId = upiId,
+            monthlyBudget = monthlyBudget,
+            themeMode = themeMode,
+            upiQrUrl = upiQrUrl
+        )
+        try {
+            val updateMap = mutableMapOf<String, Any>(
+                "full_name" to name,
+                "upi_id" to upiId,
+                "monthly_budget" to monthlyBudget,
+                "theme_mode" to themeMode
+            )
+            if (upiQrUrl != null) {
+                updateMap["upi_qr_url"] = upiQrUrl
+            }
+            api.updateProfile("eq.$uid", updateMap)
+        } catch (e: Exception) {
+            try {
+                api.createProfile(prof)
+            } catch (ex: Exception) {
+                Log.e("FinanceRepo", "Error updating/creating profile", ex)
+            }
+        }
+        prof
     }
 
     suspend fun getTransactions(): List<Transaction> = withContext(Dispatchers.IO) {
+        val uid = getUid()
         try {
-            val list = api.getTransactions()
-            if (list.isNotEmpty()) list else memoryTransactions
+            api.getTransactions("eq.$uid")
         } catch (e: Exception) {
-            Log.e("FinanceRepo", "Error fetching transactions, using fallback", e)
-            memoryTransactions
+            Log.e("FinanceRepo", "Error fetching transactions", e)
+            emptyList()
         }
     }
 
     suspend fun addTransaction(tx: Transaction): Transaction = withContext(Dispatchers.IO) {
-        val newTx = if (tx.id.isEmpty()) tx.copy(id = UUID.randomUUID().toString()) else tx
-        memoryTransactions.add(0, newTx)
+        val uid = getUid()
+        val newTx = tx.copy(
+            id = UUID.randomUUID().toString(),
+            userId = uid
+        )
         try {
-            api.createTransaction(newTx)
+            val res = api.createTransaction(newTx)
+            if (res.isEmpty()) {
+                throw Exception("Transaction was not saved. Please try again.")
+            }
+            newTx
         } catch (e: Exception) {
-            Log.e("FinanceRepo", "Error creating transaction in Supabase", e)
+            val msg = formatErrorMessage(e, "Failed to save transaction")
+            throw Exception(msg)
         }
-        newTx
     }
 
     suspend fun deleteTransaction(id: String) = withContext(Dispatchers.IO) {
-        memoryTransactions.removeAll { it.id == id }
         try {
             api.deleteTransaction("eq.$id")
         } catch (e: Exception) {
-            Log.e("FinanceRepo", "Error deleting transaction", e)
+            val msg = formatErrorMessage(e, "Failed to delete transaction")
+            throw Exception(msg)
         }
     }
 
     suspend fun getPeople(): List<Person> = withContext(Dispatchers.IO) {
+        val uid = getUid()
         try {
-            val list = api.getPeople()
-            if (list.isNotEmpty()) list else memoryPeople
+            api.getPeople("eq.$uid")
         } catch (e: Exception) {
             Log.e("FinanceRepo", "Error fetching people", e)
-            memoryPeople
+            emptyList()
         }
     }
 
     suspend fun addPerson(name: String, phone: String?): Person = withContext(Dispatchers.IO) {
-        val p = Person(id = UUID.randomUUID().toString(), name = name, phone = phone)
-        memoryPeople.add(p)
+        val uid = getUid()
+        val p = Person(
+            id = UUID.randomUUID().toString(),
+            userId = uid,
+            name = name.trim(),
+            phone = phone?.trim()?.ifBlank { null }
+        )
         try {
-            api.createPerson(p)
+            val res = api.createPerson(p)
+            if (res.isEmpty()) {
+                throw Exception("Person was not saved.")
+            }
+            p
         } catch (e: Exception) {
-            Log.e("FinanceRepo", "Error creating person", e)
+            val msg = formatErrorMessage(e, "Failed to save person")
+            throw Exception(msg)
         }
-        p
+    }
+
+    suspend fun updatePerson(id: String, name: String, phone: String?, notes: String? = null) = withContext(Dispatchers.IO) {
+        try {
+            val map = mutableMapOf<String, Any>("name" to name.trim())
+            if (phone != null) map["phone"] = phone.trim()
+            if (notes != null) map["notes"] = notes.trim()
+            api.updatePerson("eq.$id", map)
+        } catch (e: Exception) {
+            val msg = formatErrorMessage(e, "Failed to update person")
+            throw Exception(msg)
+        }
     }
 
     suspend fun deletePerson(id: String) = withContext(Dispatchers.IO) {
-        memoryPeople.removeAll { it.id == id }
-        memoryKhata.removeAll { it.personId == id }
         try {
+            try {
+                val entries = api.getKhataEntries("eq.${getUid()}")
+                entries.filter { it.personId == id }.forEach { k ->
+                    try { api.deleteKhataEntry("eq.${k.id}") } catch (_: Exception) {}
+                }
+            } catch (ex: Exception) {
+                Log.w("FinanceRepo", "Could not cleanup khata entries for person $id", ex)
+            }
             api.deletePerson("eq.$id")
         } catch (e: Exception) {
-            Log.e("FinanceRepo", "Error deleting person", e)
+            val msg = formatErrorMessage(e, "Failed to delete person")
+            throw Exception(msg)
         }
     }
 
     suspend fun getKhataEntries(): List<KhataEntry> = withContext(Dispatchers.IO) {
+        val uid = getUid()
         try {
-            val list = api.getKhataEntries()
-            if (list.isNotEmpty()) list else memoryKhata
+            api.getKhataEntries("eq.$uid")
         } catch (e: Exception) {
             Log.e("FinanceRepo", "Error fetching khata entries", e)
-            memoryKhata
+            emptyList()
         }
     }
 
     suspend fun addKhataEntry(entry: KhataEntry): KhataEntry = withContext(Dispatchers.IO) {
-        val newEntry = if (entry.id.isEmpty()) entry.copy(id = UUID.randomUUID().toString()) else entry
-        memoryKhata.add(0, newEntry)
+        val uid = getUid()
+        val newEntry = entry.copy(
+            id = UUID.randomUUID().toString(),
+            userId = uid
+        )
         try {
-            api.createKhataEntry(newEntry)
+            val res = api.createKhataEntry(newEntry)
+            if (res.isEmpty()) {
+                throw Exception("Khata entry was not saved.")
+            }
+            newEntry
         } catch (e: Exception) {
-            Log.e("FinanceRepo", "Error creating khata entry", e)
+            val msg = formatErrorMessage(e, "Failed to save khata entry")
+            throw Exception(msg)
         }
-        newEntry
     }
 
     suspend fun updateKhataStatus(id: String, status: String) = withContext(Dispatchers.IO) {
-        val idx = memoryKhata.indexOfFirst { it.id == id }
-        if (idx >= 0) {
-            memoryKhata[idx] = memoryKhata[idx].copy(status = status)
-        }
         try {
-            api.updateKhataEntry("eq.$id", mapOf("status" to status))
+            val map = if (status == "settled") {
+                mapOf("is_settled" to true)
+            } else {
+                mapOf("is_settled" to false)
+            }
+            api.updateKhataEntry("eq.$id", map)
         } catch (e: Exception) {
-            Log.e("FinanceRepo", "Error updating khata status", e)
+            Log.e("FinanceRepo", "Failed to update khata status", e)
         }
     }
 
     suspend fun deleteKhataEntry(id: String) = withContext(Dispatchers.IO) {
-        memoryKhata.removeAll { it.id == id }
         try {
             api.deleteKhataEntry("eq.$id")
         } catch (e: Exception) {
-            Log.e("FinanceRepo", "Error deleting khata entry", e)
+            val msg = formatErrorMessage(e, "Failed to delete khata entry")
+            throw Exception(msg)
         }
     }
 
     suspend fun getCategories(): List<CategoryItem> = withContext(Dispatchers.IO) {
+        val uid = getUid()
         try {
-            val list = api.getCategories()
-            if (list.isNotEmpty()) list else memoryCategories
-        } catch (e: Exception) { memoryCategories }
+            api.getCategories("eq.$uid")
+        } catch (e: Exception) {
+            Log.e("FinanceRepo", "Error fetching categories", e)
+            emptyList()
+        }
     }
 
     suspend fun addCategory(name: String): CategoryItem = withContext(Dispatchers.IO) {
-        val item = CategoryItem(id = UUID.randomUUID().toString(), name = name)
-        memoryCategories.add(item)
-        try { api.createCategory(item) } catch (e: Exception) {}
-        item
-    }
-
-    suspend fun deleteCategory(id: String) = withContext(Dispatchers.IO) {
-        memoryCategories.removeAll { it.id == id }
-        try { api.deleteCategory("eq.$id") } catch (e: Exception) {}
-    }
-
-    suspend fun getIncomeSources(): List<IncomeSource> = withContext(Dispatchers.IO) {
+        val uid = getUid()
+        val item = CategoryItem(id = UUID.randomUUID().toString(), userId = uid, name = name.trim())
         try {
-            val list = api.getIncomeSources()
-            if (list.isNotEmpty()) list else memoryIncomeSources
-        } catch (e: Exception) { memoryIncomeSources }
-    }
-
-    suspend fun addIncomeSource(name: String): IncomeSource = withContext(Dispatchers.IO) {
-        val item = IncomeSource(id = UUID.randomUUID().toString(), name = name)
-        memoryIncomeSources.add(item)
-        try { api.createIncomeSource(item) } catch (e: Exception) {}
-        item
-    }
-
-    suspend fun deleteIncomeSource(id: String) = withContext(Dispatchers.IO) {
-        memoryIncomeSources.removeAll { it.id == id }
-        try { api.deleteIncomeSource("eq.$id") } catch (e: Exception) {}
-    }
-
-    suspend fun getPaymentMethods(): List<PaymentMethodItem> = withContext(Dispatchers.IO) {
-        try {
-            val list = api.getPaymentMethods()
-            if (list.isNotEmpty()) list else memoryPaymentMethods
-        } catch (e: Exception) { memoryPaymentMethods }
-    }
-
-    suspend fun addPaymentMethod(name: String): PaymentMethodItem = withContext(Dispatchers.IO) {
-        val item = PaymentMethodItem(id = UUID.randomUUID().toString(), name = name)
-        memoryPaymentMethods.add(item)
-        try { api.createPaymentMethod(item) } catch (e: Exception) {}
-        item
-    }
-
-    suspend fun deletePaymentMethod(id: String) = withContext(Dispatchers.IO) {
-        memoryPaymentMethods.removeAll { it.id == id }
-        try { api.deletePaymentMethod("eq.$id") } catch (e: Exception) {}
+            api.createCategory(item)
+            item
+        } catch (e: Exception) {
+            val msg = formatErrorMessage(e, "Failed to add category")
+            throw Exception(msg)
+        }
     }
 
     suspend fun updateCategory(id: String, newName: String) = withContext(Dispatchers.IO) {
-        val idx = memoryCategories.indexOfFirst { it.id == id }
-        if (idx >= 0) memoryCategories[idx] = memoryCategories[idx].copy(name = newName)
-        try { api.updateCategory("eq.$id", mapOf("name" to newName)) } catch (e: Exception) {}
+        try {
+            api.updateCategory("eq.$id", mapOf("name" to newName.trim()))
+        } catch (e: Exception) {
+            val msg = formatErrorMessage(e, "Failed to update category")
+            throw Exception(msg)
+        }
+    }
+
+    suspend fun deleteCategory(id: String) = withContext(Dispatchers.IO) {
+        try {
+            api.deleteCategory("eq.$id")
+        } catch (e: Exception) {
+            val msg = formatErrorMessage(e, "Failed to delete category")
+            throw Exception(msg)
+        }
+    }
+
+    suspend fun getIncomeSources(): List<IncomeSource> = withContext(Dispatchers.IO) {
+        val uid = getUid()
+        try {
+            api.getIncomeSources("eq.$uid")
+        } catch (e: Exception) {
+            Log.e("FinanceRepo", "Error fetching income sources", e)
+            emptyList()
+        }
+    }
+
+    suspend fun addIncomeSource(name: String): IncomeSource = withContext(Dispatchers.IO) {
+        val uid = getUid()
+        val item = IncomeSource(id = UUID.randomUUID().toString(), userId = uid, name = name.trim())
+        try {
+            api.createIncomeSource(item)
+            item
+        } catch (e: Exception) {
+            val msg = formatErrorMessage(e, "Failed to add income source")
+            throw Exception(msg)
+        }
     }
 
     suspend fun updateIncomeSource(id: String, newName: String) = withContext(Dispatchers.IO) {
-        val idx = memoryIncomeSources.indexOfFirst { it.id == id }
-        if (idx >= 0) memoryIncomeSources[idx] = memoryIncomeSources[idx].copy(name = newName)
-        try { api.updateIncomeSource("eq.$id", mapOf("name" to newName)) } catch (e: Exception) {}
+        try {
+            api.updateIncomeSource("eq.$id", mapOf("name" to newName.trim()))
+        } catch (e: Exception) {
+            val msg = formatErrorMessage(e, "Failed to update income source")
+            throw Exception(msg)
+        }
+    }
+
+    suspend fun deleteIncomeSource(id: String) = withContext(Dispatchers.IO) {
+        try {
+            api.deleteIncomeSource("eq.$id")
+        } catch (e: Exception) {
+            val msg = formatErrorMessage(e, "Failed to delete income source")
+            throw Exception(msg)
+        }
+    }
+
+    suspend fun getPaymentMethods(): List<PaymentMethodItem> = withContext(Dispatchers.IO) {
+        val uid = getUid()
+        try {
+            api.getPaymentMethods("eq.$uid")
+        } catch (e: Exception) {
+            Log.e("FinanceRepo", "Error fetching payment methods", e)
+            emptyList()
+        }
+    }
+
+    suspend fun addPaymentMethod(name: String): PaymentMethodItem = withContext(Dispatchers.IO) {
+        val uid = getUid()
+        val item = PaymentMethodItem(id = UUID.randomUUID().toString(), userId = uid, name = name.trim())
+        try {
+            api.createPaymentMethod(item)
+            item
+        } catch (e: Exception) {
+            val msg = formatErrorMessage(e, "Failed to add payment method")
+            throw Exception(msg)
+        }
     }
 
     suspend fun updatePaymentMethod(id: String, newName: String) = withContext(Dispatchers.IO) {
-        val idx = memoryPaymentMethods.indexOfFirst { it.id == id }
-        if (idx >= 0) memoryPaymentMethods[idx] = memoryPaymentMethods[idx].copy(name = newName)
-        try { api.updatePaymentMethod("eq.$id", mapOf("name" to newName)) } catch (e: Exception) {}
+        try {
+            api.updatePaymentMethod("eq.$id", mapOf("name" to newName.trim()))
+        } catch (e: Exception) {
+            val msg = formatErrorMessage(e, "Failed to update payment method")
+            throw Exception(msg)
+        }
+    }
+
+    suspend fun deletePaymentMethod(id: String) = withContext(Dispatchers.IO) {
+        try {
+            api.deletePaymentMethod("eq.$id")
+        } catch (e: Exception) {
+            val msg = formatErrorMessage(e, "Failed to delete payment method")
+            throw Exception(msg)
+        }
     }
 
     suspend fun getBudgets(): List<CategoryBudget> = withContext(Dispatchers.IO) {
+        val uid = getUid()
         try {
-            val list = api.getBudgets()
-            if (list.isNotEmpty()) list else memoryBudgets
-        } catch (e: Exception) { memoryBudgets }
+            api.getBudgets("eq.$uid")
+        } catch (e: Exception) {
+            Log.e("FinanceRepo", "Error fetching budgets", e)
+            emptyList()
+        }
     }
 
-    suspend fun saveBudget(category: String, limit: Double, monthYear: String): CategoryBudget = withContext(Dispatchers.IO) {
-        val existing = memoryBudgets.find { it.category == category && it.monthYear == monthYear }
-        val budget = existing?.copy(limitAmount = limit) ?: CategoryBudget(id = UUID.randomUUID().toString(), category = category, limitAmount = limit, monthYear = monthYear)
-        if (existing != null) {
-            val idx = memoryBudgets.indexOf(existing)
-            memoryBudgets[idx] = budget
-        } else {
-            memoryBudgets.add(budget)
-        }
+    suspend fun saveBudget(category: String, limit: Double): CategoryBudget = withContext(Dispatchers.IO) {
+        val uid = getUid()
+        val budget = CategoryBudget(
+            id = UUID.randomUUID().toString(),
+            userId = uid,
+            category = category,
+            limitAmount = limit
+        )
         try {
             api.createBudget(budget)
-        } catch (e: Exception) {}
-        budget
+            budget
+        } catch (e: Exception) {
+            val msg = formatErrorMessage(e, "Failed to save category budget")
+            throw Exception(msg)
+        }
+    }
+
+    private fun formatErrorMessage(e: Exception, defaultMsg: String): String {
+        Log.e("FinanceRepo", defaultMsg, e)
+        if (e is HttpException) {
+            val code = e.code()
+            val errorBody = try {
+                e.response()?.errorBody()?.string()
+            } catch (_: Exception) {
+                null
+            }
+            Log.e("FinanceRepo", "Supabase HTTP $code error: $errorBody")
+            if (code == 401 || code == 403) {
+                return "Session expired or access denied. Please sign in again."
+            }
+            if (code == 429) {
+                return "Too many requests. Please wait a few moments and try again."
+            }
+            if (code in 500..599) {
+                return "Server is temporarily unavailable. Please try again shortly."
+            }
+            if (!errorBody.isNullOrBlank()) {
+                try {
+                    val json = JSONObject(errorBody)
+                    val rawMsg = json.optString("message", json.optString("msg", ""))
+                    if (rawMsg.isNotBlank()) {
+                        return when {
+                            rawMsg.contains("row-level security", ignoreCase = true) ->
+                                "Access denied by security policy. Please ensure you are logged in."
+                            rawMsg.contains("does not exist", ignoreCase = true) ->
+                                "Database schema mismatch. Please contact support."
+                            rawMsg.contains("rate limit", ignoreCase = true) ->
+                                "Email rate limit exceeded. Please wait a bit before requesting another email."
+                            else -> rawMsg
+                        }
+                    }
+                } catch (_: Exception) {}
+            }
+        }
+        if (e is IOException) {
+            return "Network connection issue. Please check your internet connection."
+        }
+        return e.localizedMessage ?: defaultMsg
     }
 }

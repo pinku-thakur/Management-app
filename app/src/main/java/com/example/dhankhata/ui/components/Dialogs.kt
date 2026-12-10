@@ -1,6 +1,7 @@
 package com.example.dhankhata.ui.components
 
 import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
@@ -29,6 +30,7 @@ fun AddTransactionDialog(
     categories: List<CategoryItem>,
     incomeSources: List<IncomeSource>,
     paymentMethods: List<PaymentMethodItem>,
+    isSaving: Boolean = false,
     onDismiss: () -> Unit,
     onSave: (Transaction) -> Unit
 ) {
@@ -44,9 +46,11 @@ fun AddTransactionDialog(
     val dateFormat = SimpleDateFormat("dd/MM/yyyy", Locale.getDefault())
     var date by remember { mutableStateOf(dateFormat.format(Date())) }
 
+    var validationError by remember { mutableStateOf<String?>(null) }
+
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (type == "expense") "Add Expense" else "Add Income") },
+        title = { Text(if (type == "expense") "Add Expense 📉" else "Add Income 📈") },
         text = {
             Column(
                 modifier = Modifier
@@ -55,43 +59,55 @@ fun AddTransactionDialog(
                     .padding(vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                // Type selector
                 SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
                     SegmentedButton(
                         selected = type == "expense",
-                        onClick = { type = "expense" },
+                        onClick = { type = "expense"; validationError = null },
                         shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2)
                     ) {
                         Text("Expense")
                     }
                     SegmentedButton(
                         selected = type == "income",
-                        onClick = { type = "income" },
+                        onClick = { type = "income"; validationError = null },
                         shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2)
                     ) {
                         Text("Income")
                     }
                 }
 
+                if (!validationError.isNullOrBlank()) {
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = validationError!!,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.padding(10.dp)
+                        )
+                    }
+                }
+
                 OutlinedTextField(
                     value = title,
-                    onValueChange = { title = it },
-                    label = { Text(if (type == "expense") "Expense Title (e.g. Grocery)" else "Income Title (e.g. Freelance)") },
+                    onValueChange = { title = it; validationError = null },
+                    label = { Text(if (type == "expense") "Expense Title (e.g. Grocery) *" else "Income Title (e.g. Salary) *") },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true
                 )
 
                 OutlinedTextField(
                     value = amount,
-                    onValueChange = { amount = it },
-                    label = { Text("Amount (₹)") },
+                    onValueChange = { amount = it; validationError = null },
+                    label = { Text("Amount (₹) *") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true
                 )
 
                 if (type == "expense") {
-                    // Category dropdown
                     var expandedCat by remember { mutableStateOf(false) }
                     ExposedDropdownMenuBox(
                         expanded = expandedCat,
@@ -123,7 +139,6 @@ fun AddTransactionDialog(
                         }
                     }
 
-                    // Need vs Want selector
                     Text("Expense Nature:", style = MaterialTheme.typography.bodyMedium)
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilterChip(
@@ -138,7 +153,6 @@ fun AddTransactionDialog(
                         )
                     }
                 } else {
-                    // Income Source
                     var expandedSrc by remember { mutableStateOf(false) }
                     ExposedDropdownMenuBox(
                         expanded = expandedSrc,
@@ -171,7 +185,6 @@ fun AddTransactionDialog(
                     }
                 }
 
-                // Payment Method
                 var expandedPm by remember { mutableStateOf(false) }
                 ExposedDropdownMenuBox(
                     expanded = expandedPm,
@@ -223,28 +236,47 @@ fun AddTransactionDialog(
             Button(
                 onClick = {
                     val amt = amount.toDoubleOrNull() ?: 0.0
-                    if (title.isNotBlank() && amt > 0.0) {
-                        onSave(
-                            Transaction(
-                                type = type,
-                                title = title,
-                                amount = amt,
-                                date = date,
-                                category = if (type == "expense") category else "Income",
-                                source = if (type == "income") source else null,
-                                paymentMethod = paymentMethod,
-                                needWant = needWant,
-                                notes = notes.ifBlank { null }
-                            )
-                        )
+                    if (title.isBlank()) {
+                        validationError = "Please enter a valid title."
+                        return@Button
                     }
-                }
+                    if (amt <= 0.0) {
+                        validationError = "Please enter a valid amount greater than ₹0."
+                        return@Button
+                    }
+                    val finalNotes = if (type == "expense" && needWant == "want") {
+                        if (notes.isNotBlank()) "[Want] $notes" else "[Want]"
+                    } else {
+                        notes.ifBlank { null }
+                    }
+                    onSave(
+                        Transaction(
+                            type = type,
+                            title = title.trim(),
+                            amount = amt,
+                            date = date.trim(),
+                            category = if (type == "expense") category else source,
+                            paymentMethod = paymentMethod,
+                            notes = finalNotes,
+                            status = "Paid",
+                            spendTag = needWant
+                        )
+                    )
+                },
+                enabled = !isSaving
             ) {
-                Text("Save")
+                if (isSaving) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), color = MaterialTheme.colorScheme.onPrimary, strokeWidth = 2.dp)
+                        Text("Saving...")
+                    }
+                } else {
+                    Text("Save")
+                }
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(onClick = onDismiss, enabled = !isSaving) {
                 Text("Cancel")
             }
         }
@@ -255,11 +287,12 @@ fun AddTransactionDialog(
 @Composable
 fun AddKhataDialog(
     people: List<Person>,
+    isSaving: Boolean = false,
     onDismiss: () -> Unit,
     onSavePersonAndEntry: (String, KhataEntry) -> Unit,
     onSaveEntry: (KhataEntry) -> Unit
 ) {
-    var type by remember { mutableStateOf("given") } // "given" (I Gave) or "took" (I Took)
+    var type by remember { mutableStateOf("gave") } // "gave" (I Gave) or "took" (I Took)
     var categoryType by remember { mutableStateOf("friend") } // "friend" or "loan"
     var selectedPersonId by remember { mutableStateOf(people.firstOrNull()?.id ?: "") }
     var isNewPerson by remember { mutableStateOf(people.isEmpty()) }
@@ -267,14 +300,16 @@ fun AddKhataDialog(
     var newPersonPhone by remember { mutableStateOf("") }
     var amount by remember { mutableStateOf("") }
     var purpose by remember { mutableStateOf("") }
-    var reminderTone by remember { mutableStateOf("soft") } // "soft" or "firm"
+    var reminderTone by remember { mutableStateOf("soft") } // "soft" or "formal"
 
     val dateFormat = SimpleDateFormat("dd/MM/yyyy", Locale.getDefault())
     var issueDate by remember { mutableStateOf(dateFormat.format(Date())) }
 
+    var khataValidationError by remember { mutableStateOf<String?>(null) }
+
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("New Khata Entry") },
+        title = { Text("New Khata Entry 🤝") },
         text = {
             Column(
                 modifier = Modifier
@@ -285,18 +320,32 @@ fun AddKhataDialog(
             ) {
                 SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
                     SegmentedButton(
-                        selected = type == "given",
-                        onClick = { type = "given" },
+                        selected = type == "gave",
+                        onClick = { type = "gave"; khataValidationError = null },
                         shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2)
                     ) {
                         Text("I Gave (Lent)")
                     }
                     SegmentedButton(
                         selected = type == "took",
-                        onClick = { type = "took" },
+                        onClick = { type = "took"; khataValidationError = null },
                         shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2)
                     ) {
                         Text("I Took (Borrowed)")
+                    }
+                }
+
+                if (!khataValidationError.isNullOrBlank()) {
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = khataValidationError!!,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.padding(10.dp)
+                        )
                     }
                 }
 
@@ -324,7 +373,7 @@ fun AddKhataDialog(
                             value = currentPersonName,
                             onValueChange = {},
                             readOnly = true,
-                            label = { Text("Person") },
+                            label = { Text("Person *") },
                             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expandedPerson) },
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -340,6 +389,7 @@ fun AddKhataDialog(
                                     onClick = {
                                         selectedPersonId = p.id
                                         expandedPerson = false
+                                        khataValidationError = null
                                     }
                                 )
                             }
@@ -348,6 +398,7 @@ fun AddKhataDialog(
                                 onClick = {
                                     isNewPerson = true
                                     expandedPerson = false
+                                    khataValidationError = null
                                 }
                             )
                         }
@@ -355,8 +406,8 @@ fun AddKhataDialog(
                 } else {
                     OutlinedTextField(
                         value = newPersonName,
-                        onValueChange = { newPersonName = it },
-                        label = { Text("Person Name") },
+                        onValueChange = { newPersonName = it; khataValidationError = null },
+                        label = { Text("Person Name *") },
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true
                     )
@@ -369,7 +420,7 @@ fun AddKhataDialog(
                         singleLine = true
                     )
                     if (people.isNotEmpty()) {
-                        TextButton(onClick = { isNewPerson = false }) {
+                        TextButton(onClick = { isNewPerson = false; khataValidationError = null }) {
                             Text("Select from existing people")
                         }
                     }
@@ -377,8 +428,8 @@ fun AddKhataDialog(
 
                 OutlinedTextField(
                     value = amount,
-                    onValueChange = { amount = it },
-                    label = { Text("Amount (₹)") },
+                    onValueChange = { amount = it; khataValidationError = null },
+                    label = { Text("Amount (₹) *") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true
@@ -386,8 +437,8 @@ fun AddKhataDialog(
 
                 OutlinedTextField(
                     value = purpose,
-                    onValueChange = { purpose = it },
-                    label = { Text("Purpose / Reason (e.g. Lunch, Rent)") },
+                    onValueChange = { purpose = it; khataValidationError = null },
+                    label = { Text("Purpose / Reason (e.g. Lunch, Rent) *") },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true
                 )
@@ -400,7 +451,6 @@ fun AddKhataDialog(
                     singleLine = true
                 )
 
-                // Reminder Tone
                 Text("Reminder Tone:", style = MaterialTheme.typography.bodyMedium)
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(
@@ -409,8 +459,8 @@ fun AddKhataDialog(
                         label = { Text("Soft & friendly 😊") }
                     )
                     FilterChip(
-                        selected = reminderTone == "firm",
-                        onClick = { reminderTone = "firm" },
+                        selected = reminderTone == "formal",
+                        onClick = { reminderTone = "formal" },
                         label = { Text("Firm & formal ⚠️") }
                     )
                 }
@@ -420,30 +470,53 @@ fun AddKhataDialog(
             Button(
                 onClick = {
                     val amt = amount.toDoubleOrNull() ?: 0.0
-                    if (amt > 0.0 && purpose.isNotBlank()) {
-                        val entry = KhataEntry(
-                            personId = selectedPersonId,
-                            type = type,
-                            categoryType = categoryType,
-                            amount = amt,
-                            issueDate = issueDate,
-                            purpose = purpose,
-                            status = "pending",
-                            reminderTone = reminderTone
-                        )
-                        if (isNewPerson && newPersonName.isNotBlank()) {
-                            onSavePersonAndEntry(newPersonName, entry.copy(personId = ""))
-                        } else if (selectedPersonId.isNotBlank()) {
-                            onSaveEntry(entry)
-                        }
+                    if (isNewPerson && newPersonName.trim().isBlank()) {
+                        khataValidationError = "Please enter the person's name."
+                        return@Button
                     }
-                }
+                    if (!isNewPerson && selectedPersonId.isBlank()) {
+                        khataValidationError = "Please select a person."
+                        return@Button
+                    }
+                    if (amt <= 0.0) {
+                        khataValidationError = "Please enter a valid amount greater than ₹0."
+                        return@Button
+                    }
+                    if (purpose.trim().isBlank()) {
+                        khataValidationError = "Please enter the purpose / reason."
+                        return@Button
+                    }
+
+                    val entry = KhataEntry(
+                        personId = selectedPersonId,
+                        type = type, // "gave" or "took"
+                        categoryType = categoryType,
+                        amount = amt,
+                        issueDate = issueDate.trim(),
+                        purpose = purpose.trim(),
+                        isSettled = false,
+                        reminderTone = reminderTone
+                    )
+                    if (isNewPerson) {
+                        onSavePersonAndEntry(newPersonName.trim(), entry.copy(personId = ""))
+                    } else {
+                        onSaveEntry(entry)
+                    }
+                },
+                enabled = !isSaving
             ) {
-                Text("Save")
+                if (isSaving) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), color = MaterialTheme.colorScheme.onPrimary, strokeWidth = 2.dp)
+                        Text("Saving...")
+                    }
+                } else {
+                    Text("Save")
+                }
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(onClick = onDismiss, enabled = !isSaving) {
                 Text("Cancel")
             }
         }
@@ -486,12 +559,15 @@ fun ShareSummaryDialog(
         if (upiLink.isNotBlank()) {
             append("Pay via UPI Link: $upiLink\n")
         }
+        if (!upiQrUrl.isNullOrBlank() && (upiQrUrl.startsWith("http://") || upiQrUrl.startsWith("https://"))) {
+            append("UPI QR Code: $upiQrUrl\n")
+        }
         append("Sent via DhanKhata")
     }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Share Summary & QR") },
+        title = { Text("Share Summary & QR 🤝") },
         text = {
             Column(
                 modifier = Modifier
@@ -499,7 +575,6 @@ fun ShareSummaryDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                // Status Indicator
                 Card(
                     colors = CardDefaults.cardColors(
                         containerColor = if (hasUpiSetup) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.errorContainer
@@ -517,7 +592,7 @@ fun ShareSummaryDialog(
                         )
                         Column {
                             Text(
-                                text = if (hasUpiSetup) "Saved UPI & QR ready ✅" else "Setup UPI & QR once ⚠️",
+                                text = if (hasUpiSetup) "Saved UPI ID: $upiId" else "Setup UPI & QR in Settings ⚠️",
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold
                             )
@@ -528,12 +603,14 @@ fun ShareSummaryDialog(
                                 }) {
                                     Text("Configure in Settings / Profile ->")
                                 }
+                            } else if (!upiQrUrl.isNullOrBlank()) {
+                                Text("QR Code attached to share ✅", style = MaterialTheme.typography.bodySmall)
                             }
                         }
                     }
                 }
 
-                Text("Preview Message:", style = MaterialTheme.typography.labelMedium)
+                Text("Message Preview:", style = MaterialTheme.typography.labelMedium)
                 Card(
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
                     modifier = Modifier.fillMaxWidth()
@@ -543,10 +620,6 @@ fun ShareSummaryDialog(
                         modifier = Modifier.padding(12.dp),
                         style = MaterialTheme.typography.bodyMedium
                     )
-                }
-
-                if (hasUpiSetup) {
-                    Text("UPI ID: $upiId", style = MaterialTheme.typography.bodySmall)
                 }
 
                 Row(
@@ -559,17 +632,24 @@ fun ShareSummaryDialog(
                             clipboardManager.setText(AnnotatedString(fullMessage))
                         }
                     ) {
-                        Text("Copy Message")
+                        Text("Copy Text")
                     }
                     Button(
                         modifier = Modifier.weight(1f),
                         onClick = {
                             val intent = Intent(Intent.ACTION_SEND).apply {
-                                type = "text/plain"
-                                putExtra(Intent.EXTRA_TEXT, fullMessage)
+                                if (!upiQrUrl.isNullOrBlank() && (upiQrUrl.startsWith("content://") || upiQrUrl.startsWith("file://"))) {
+                                    type = "image/*"
+                                    putExtra(Intent.EXTRA_STREAM, Uri.parse(upiQrUrl))
+                                    putExtra(Intent.EXTRA_TEXT, fullMessage)
+                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                } else {
+                                    type = "text/plain"
+                                    putExtra(Intent.EXTRA_TEXT, fullMessage)
+                                }
                                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                             }
-                            context.startActivity(Intent.createChooser(intent, "Share via WhatsApp"))
+                            context.startActivity(Intent.createChooser(intent, "Share via WhatsApp / Message"))
                         }
                     ) {
                         Text("WhatsApp")

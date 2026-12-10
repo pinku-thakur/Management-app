@@ -36,7 +36,12 @@ fun CashflowScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Cashflow Management") },
+                title = {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        com.example.dhankhata.ui.components.AppBrandIcon(size = 32.dp, shapeRadius = 8.dp)
+                        Text("Cashflow Management")
+                    }
+                },
                 actions = {
                     IconButton(onClick = { onOpenAddTransaction(activeTab) }) {
                         Icon(Icons.Default.Add, contentDescription = "Add Transaction")

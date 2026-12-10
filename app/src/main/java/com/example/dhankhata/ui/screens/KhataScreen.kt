@@ -55,7 +55,12 @@ fun KhataScreen(
         Scaffold(
             topBar = {
                 TopAppBar(
-                    title = { Text("Khata & Loans 🤝") },
+                    title = {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            com.example.dhankhata.ui.components.AppBrandIcon(size = 32.dp, shapeRadius = 8.dp)
+                            Text("Khata & Loans 🤝")
+                        }
+                    },
                     actions = {
                         IconButton(onClick = onOpenAddKhata) {
                             Icon(Icons.Default.Add, contentDescription = "Add Khata Entry")
@@ -110,9 +115,9 @@ fun KhataScreen(
                 ) {
                     items(filteredPeople) { person ->
                         val personEntries = khataEntries.filter { it.personId == person.id && it.status != "cancelled" }
-                        val givenTotal = personEntries.filter { it.type == "given" }.sumOf { it.amount }
-                        val tookTotal = personEntries.filter { it.type == "took" }.sumOf { it.amount }
-                        val repaidTotal = personEntries.filter { it.type == "repayment" }.sumOf { it.amount }
+                        val givenTotal = personEntries.filter { it.isGiven }.sumOf { it.amount }
+                        val tookTotal = personEntries.filter { it.isTook }.sumOf { it.amount }
+                        val repaidTotal = personEntries.filter { it.isRepayment }.sumOf { it.amount }
 
                         val isBorrowing = tookTotal > givenTotal
                         val original = if (isBorrowing) tookTotal else givenTotal
@@ -202,9 +207,9 @@ fun PersonLedgerScreen(
     var showRepaymentDialog by remember { mutableStateOf(false) }
     var entryToCancel by remember { mutableStateOf<KhataEntry?>(null) }
 
-    val givenTotal = personEntries.filter { it.type == "given" && it.status != "cancelled" }.sumOf { it.amount }
-    val tookTotal = personEntries.filter { it.type == "took" && it.status != "cancelled" }.sumOf { it.amount }
-    val repaidTotal = personEntries.filter { it.type == "repayment" && it.status != "cancelled" }.sumOf { it.amount }
+    val givenTotal = personEntries.filter { it.isGiven && it.status != "cancelled" }.sumOf { it.amount }
+    val tookTotal = personEntries.filter { it.isTook && it.status != "cancelled" }.sumOf { it.amount }
+    val repaidTotal = personEntries.filter { it.isRepayment && it.status != "cancelled" }.sumOf { it.amount }
 
     val isBorrowing = tookTotal > givenTotal
     val originalTotal = if (isBorrowing) tookTotal else givenTotal
@@ -303,7 +308,7 @@ fun PersonLedgerScreen(
                                 amount = diff,
                                 issueDate = dateFormat.format(Date()),
                                 purpose = "Full settlement",
-                                status = "settled"
+                                isSettled = true
                             )
                             viewModel.addKhataEntry(settleEntry) {
                                 Toast.makeText(context, "Marked fully settled!", Toast.LENGTH_SHORT).show()
@@ -342,9 +347,9 @@ fun PersonLedgerScreen(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = when (entry.type) {
-                                        "given" -> "You Lent (Given)"
-                                        "took" -> "You Borrowed (Took)"
+                                    text = when {
+                                        entry.isGiven -> "You Lent (Given)"
+                                        entry.isTook -> "You Borrowed (Took)"
                                         else -> "Repayment Received 💵"
                                     },
                                     style = MaterialTheme.typography.titleSmall,
@@ -445,7 +450,7 @@ fun PersonLedgerScreen(
                                 amount = amt,
                                 issueDate = repaymentDate,
                                 purpose = repaymentNotes.ifBlank { "Partial/Full Repayment" },
-                                status = "settled"
+                                isSettled = true
                             )
                             viewModel.addKhataEntry(repaymentEntry) {
                                 showRepaymentDialog = false

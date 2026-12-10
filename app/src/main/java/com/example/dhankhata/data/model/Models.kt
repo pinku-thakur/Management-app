@@ -6,80 +6,106 @@ import com.squareup.moshi.JsonClass
 @JsonClass(generateAdapter = true)
 data class Profile(
     val id: String = "",
-    @Json(name = "user_id") val userId: String = "default_user",
-    val name: String = "My Profile",
-    @Json(name = "upi_id") val upiId: String = "9876543210@paytm",
+    @Json(name = "full_name") val name: String = "My Profile",
+    @Json(name = "mobile_number") val phone: String? = null,
+    @Json(name = "upi_id") val upiId: String = "",
     @Json(name = "upi_qr_url") val upiQrUrl: String? = null,
     @Json(name = "monthly_budget") val monthlyBudget: Double = 50000.0,
-    @Json(name = "theme_mode") val themeMode: String = "system" // "light", "dark", "system"
+    @Json(name = "theme_mode") val themeMode: String = "system",
+    @Json(name = "created_at") val createdAt: String? = null
 )
 
 @JsonClass(generateAdapter = true)
 data class Person(
     val id: String = "",
+    @Json(name = "user_id") val userId: String = "",
     val name: String,
     val phone: String? = null,
-    @Json(name = "avatar_url") val avatarUrl: String? = null,
+    val notes: String? = null,
     @Json(name = "created_at") val createdAt: String? = null
 )
 
 @JsonClass(generateAdapter = true)
 data class KhataEntry(
     val id: String = "",
+    @Json(name = "user_id") val userId: String = "",
     @Json(name = "person_id") val personId: String,
-    val type: String, // "given" (I Gave) or "took" (I Took)
-    @Json(name = "category_type") val categoryType: String = "friend", // "friend" or "loan"
+    @Json(name = "direction") val type: String, // "gave", "took", "repayment"
     val amount: Double,
-    @Json(name = "issue_date") val issueDate: String, // DD/MM/YYYY or YYYY-MM-DD
-    @Json(name = "expected_return_date") val expectedReturnDate: String? = null,
+    @Json(name = "entry_date") val issueDate: String, // "YYYY-MM-DD" or "DD/MM/YYYY"
+    @Json(name = "due_date") val expectedReturnDate: String? = null,
     val purpose: String,
-    val status: String = "pending", // "pending" or "settled"
+    @Json(name = "is_settled") val isSettled: Boolean = false,
+    @Json(name = "entry_type") val categoryType: String? = "friend", // "friend" or "loan"
+    @Json(name = "reminder_tone") val reminderTone: String? = "soft", // "soft" or "formal"
+    @Json(name = "interest_rate") val interestRate: Double? = null,
     @Json(name = "proof_url") val proofUrl: String? = null,
-    @Json(name = "reminder_tone") val reminderTone: String = "soft", // "soft" (Soft & friendly) or "firm" (Firm & formal)
     @Json(name = "created_at") val createdAt: String? = null
-)
+) {
+    val status: String
+        get() = if (isSettled) "settled" else "pending"
+
+    val isGiven: Boolean
+        get() = type.equals("gave", ignoreCase = true) || type.equals("given", ignoreCase = true)
+
+    val isTook: Boolean
+        get() = type.equals("took", ignoreCase = true)
+
+    val isRepayment: Boolean
+        get() = type.equals("repayment", ignoreCase = true)
+}
 
 @JsonClass(generateAdapter = true)
 data class Transaction(
     val id: String = "",
-    val type: String, // "income" or "expense"
+    @Json(name = "user_id") val userId: String = "",
+    @Json(name = "txn_type") val type: String, // "income" or "expense"
     val title: String,
     val amount: Double,
-    val date: String, // DD/MM/YYYY
-    val category: String, // e.g. "Food", "Salary"
-    val source: String? = null, // for income
-    val account: String = "Bank Account",
+    @Json(name = "txn_date") val date: String, // "YYYY-MM-DD" or "DD/MM/YYYY"
+    val category: String,
     @Json(name = "payment_method") val paymentMethod: String = "UPI",
+    @Json(name = "account_type") val account: String? = "Bank Account",
     @Json(name = "is_recurring") val isRecurring: Boolean = false,
-    @Json(name = "need_want") val needWant: String = "need", // "need" or "want"
-    @Json(name = "tax_deduction") val taxDeduction: Double = 0.0,
     val notes: String? = null,
     @Json(name = "proof_url") val proofUrl: String? = null,
+    val status: String? = "Paid", // "Paid" or "Pending"
+    @Json(name = "spend_tag") val spendTag: String? = "need", // "need" or "want"
     @Json(name = "created_at") val createdAt: String? = null
-)
+) {
+    val needWant: String
+        get() = spendTag ?: if (notes?.contains("[Want]", ignoreCase = true) == true) "want" else "need"
+}
 
 @JsonClass(generateAdapter = true)
 data class CategoryBudget(
     val id: String = "",
+    @Json(name = "user_id") val userId: String = "",
     val category: String,
-    @Json(name = "limit_amount") val limitAmount: Double,
-    @Json(name = "month_year") val monthYear: String // MM/YYYY
+    @Json(name = "monthly_limit") val limitAmount: Double = 0.0,
+    @Json(name = "created_at") val createdAt: String? = null
 )
 
 @JsonClass(generateAdapter = true)
 data class IncomeSource(
     val id: String = "",
-    val name: String
+    @Json(name = "user_id") val userId: String = "",
+    val name: String,
+    @Json(name = "created_at") val createdAt: String? = null
 )
 
 @JsonClass(generateAdapter = true)
 data class CategoryItem(
     val id: String = "",
-    val name: String
+    @Json(name = "user_id") val userId: String = "",
+    val name: String,
+    @Json(name = "created_at") val createdAt: String? = null
 )
 
 @JsonClass(generateAdapter = true)
 data class PaymentMethodItem(
     val id: String = "",
-    val name: String
+    @Json(name = "user_id") val userId: String = "",
+    val name: String,
+    @Json(name = "created_at") val createdAt: String? = null
 )

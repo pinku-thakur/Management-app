@@ -32,8 +32,8 @@ fun HomeScreen(
     val netBalance = totalIncome - totalExpense
 
     // Net Khata overview
-    val totalOwedToMe = khataEntries.filter { it.type == "given" && it.status == "pending" }.sumOf { it.amount }
-    val totalIOwe = khataEntries.filter { it.type == "took" && it.status == "pending" }.sumOf { it.amount }
+    val totalOwedToMe = khataEntries.filter { it.isGiven && it.status == "pending" }.sumOf { it.amount }
+    val totalIOwe = khataEntries.filter { it.isTook && it.status == "pending" }.sumOf { it.amount }
 
     // Safe Daily Spend guidance
     val calendar = Calendar.getInstance()
@@ -53,6 +53,29 @@ fun HomeScreen(
         contentPadding = PaddingValues(bottom = 140.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
+        // Top Brand Header
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                com.example.dhankhata.ui.components.AppBrandIcon(size = 40.dp, shapeRadius = 10.dp)
+                Column {
+                    Text(
+                        text = "DhanKhata",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "Welcome, ${profile.name.ifBlank { "User" }} 👋",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.outline
+                    )
+                }
+            }
+        }
+
         // Month Selector Header
         item {
             Card(
